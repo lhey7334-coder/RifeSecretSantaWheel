@@ -56,9 +56,6 @@
         color: red;
     }
 
-    /* ============================
-       ⭐ BIG WINNER POPUP CSS ⭐
-       ============================ */
     #winnerPopup {
         display: none;
         position: fixed;
@@ -118,9 +115,6 @@
 
 <button id="spinBtn" style="display:none;">🎡 SPIN</button>
 
-<!-- =============================
-     ⭐ WINNER POPUP HTML ⭐
-     ============================= -->
 <div id="winnerPopup">
     <div id="winnerBox">
         <h1 id="winnerText"></h1>
@@ -147,22 +141,15 @@ const db = firebase.database();
 
 let roster = [];
 let pool = [];
-
 let myName = null;
 
-/* Load roster */
 db.ref("roster").on("value", snap => {
     roster = snap.val() ? Object.values(snap.val()).map(n => n.toLowerCase()) : [];
 });
 
-/* Load pool */
 db.ref("pool").on("value", snap => {
     let raw = snap.val() ? Object.values(snap.val()) : [];
-    if (myName) {
-        pool = raw.filter(n => n.toLowerCase() !== myName.toLowerCase());
-    } else {
-        pool = raw;
-    }
+    pool = myName ? raw.filter(n => n.toLowerCase() !== myName.toLowerCase()) : raw;
     rotation = 0;
     drawWheel();
 });
@@ -171,23 +158,13 @@ function savePlayerName() {
     const typed = document.getElementById("playerName").value.trim().toLowerCase();
     const status = document.getElementById("status");
 
-    if (!typed) {
-        status.innerHTML = "❌ Enter your name.";
-        return;
-    }
-
-    if (!roster.includes(typed)) {
-        status.innerHTML = "❌ Your name is not in the player list.";
-        return;
-    }
+    if (!typed) return status.innerHTML = "❌ Enter your name.";
+    if (!roster.includes(typed)) return status.innerHTML = "❌ Your name is not in the player list.";
 
     myName = typed;
 
     db.ref("spins/" + myName).once("value", snap => {
-        if (snap.exists()) {
-            status.innerHTML = "⚠️ You already used your spin.";
-            return;
-        }
+        if (snap.exists()) return status.innerHTML = "⚠️ You already used your spin.";
 
         status.innerHTML = "✅ Welcome! You may spin.";
 
@@ -207,54 +184,39 @@ function savePlayerName() {
 const canvas = document.getElementById("wheelCanvas");
 const ctx = canvas.getContext("2d");
 
-let names = [];
 let rotation = 0;
 let spinning = false;
 
 function drawWheel() {
-    names = pool.slice();
-
     ctx.clearRect(0, 0, 500, 500);
-    if (names.length === 0) return;
+    if (pool.length === 0) return;
 
-    const slices = names.length;
-    const anglePerSlice = (2 * Math.PI) / slices;
+    const angle = (2 * Math.PI) / pool.length;
+    const colors = ["#e63946","#f4a261","#2a9d8f","#264653","#e9c46a","#8a4fff"];
 
-    const colors = [
-    "#e63946", "#f4a261", "#2a9d8f", "#264653",
-    "#e9c46a", "#8a4fff", "#ffbe0b", "#3a86ff",
-    "#ff006e", "#8338ec", "#fb5607", "#ffbe0b",
-    "#00f5d4", "#9b5de5", "#00bbf9", "#00f5d4"
-    ];
-
-    for (let i = 0; i < slices; i++) {
-        let start = i * anglePerSlice;
-        let end = start + anglePerSlice;
-
+    pool.forEach((name, i) => {
         ctx.fillStyle = colors[i % colors.length];
-
         ctx.beginPath();
-        ctx.moveTo(250, 250);
-        ctx.arc(250, 250, 250, start, end);
-        ctx.closePath();
+        ctx.moveTo(250,250);
+        ctx.arc(250,250,250,i*angle,(i+1)*angle);
         ctx.fill();
 
         ctx.save();
-        ctx.translate(250, 250);
-        ctx.rotate(start + anglePerSlice / 2);
-        ctx.textAlign = "right";
-        ctx.fillStyle = "#fff";
-        ctx.font = "11px Arial";
-        ctx.fillText(names[i], 230, 10);
+        ctx.translate(250,250);
+        ctx.rotate(i*angle + angle/2);
+        ctx.fillStyle="#fff";
+        ctx.textAlign="right";
+        ctx.font="11px Arial";
+        ctx.fillText(name,230,10);
         ctx.restore();
-    }
+    });
 }
 
 function drawWithRotation() {
     ctx.save();
-    ctx.translate(250, 250);
+    ctx.translate(250,250);
     ctx.rotate(rotation);
-    ctx.translate(-250, -250);
+    ctx.translate(-250,-250);
     drawWheel();
     ctx.restore();
 }
@@ -262,83 +224,40 @@ function drawWithRotation() {
 function spinWheel() {
     if (spinning || pool.length === 0) return;
 
-    db.ref("spins/" + myName).once("value", snap => {
-        if (snap.exists()) {
-            alert("❌ You already used your spin.");
-            return;
-        }
+    db.ref("spins/" + myName).set(true);
 
-        db.ref("spins/" + myName).set(true);
+    spinning = true;
+    const target = (360 * 10 + Math.random() * 360) * Math.PI / 180;
+    const start = performance.now();
+    const duration = 4000;
 
-        spinning = true;
-        const extraRot = 360 * 10;
-        const randomRot = Math.random() * 360;
-        const targetRad = (extraRot + randomRot) * Math.PI / 180;
-
-        const duration = 4000;
-        let startTime = null;
-
-        function easeOut(t) {
-            return 1 - Math.pow(1 - t, 3);
-        }
-
-        function animate(time) {
-            if (!startTime) startTime = time;
-            const elapsed = time - startTime;
-
-            let progress = Math.min(elapsed / duration, 1);
-            rotation = targetRad * easeOut(progress);
-
-            drawWithRotation();
-
-            if (progress < 1) {
-                requestAnimationFrame(animate);
-            } else {
-                spinning = false;
-                pickWinner();
-            }
-        }
-
-        requestAnimationFrame(animate);
-    });
+    function animate(t) {
+        const p = Math.min((t - start) / duration, 1);
+        rotation = target * (1 - Math.pow(1 - p, 3));
+        drawWithRotation();
+        p < 1 ? requestAnimationFrame(animate) : pickWinner();
+    }
+    requestAnimationFrame(animate);
 }
 
 function pickWinner() {
-    const slices = pool.length;
-    const sliceAngle = 360 / slices;
+    const slice = 360 / pool.length;
+    const deg = (rotation * 180 / Math.PI) % 360;
+    const index = Math.floor((360 - deg) % 360 / slice);
+    const winner = pool[index];
 
-    let deg = (rotation * 180 / Math.PI) % 360;
-    let adjusted = (360 - deg + 360) % 360;
-
-    let index = Math.floor(adjusted / sliceAngle);
-    let winner = pool[index];
-
-    /* ⭐ REPLACED alert() WITH POPUP ⭐ */
     showWinner("🎁 You picked:<br><b>" + winner + "</b>");
 
+    /* ⭐ NEW: SAVE PICK RESULT ⭐ */
+    db.ref("picks/" + myName).set(winner);
+
     db.ref("pool").once("value", snap => {
-        let obj = snap.val();
-        let keys = Object.keys(obj);
-        let originalIndex = Object.values(obj).indexOf(winner);
-
-        const winnerRef = db.ref("pool/" + keys[originalIndex]);
-
-        winnerRef.transaction(currentValue => {
-            if (currentValue === null) return;
-            return null;
-        }).then(result => {
-
-            if (!result.committed) {
-                showWinner("⚠️ Someone picked this at the same time!<br>Spin again!");
-                db.ref("spins/" + myName).remove();
-            } 
-        });
+        const obj = snap.val();
+        const key = Object.keys(obj).find(k => obj[k] === winner);
+        if (key) db.ref("pool/" + key).remove();
     });
 }
 
-/* =============================
-   ⭐ POPUP FUNCTIONS ⭐
-   ============================= */
 function showWinner(text) {
     document.getElementById("winnerText").innerHTML = text;
     document.getElementById("winnerPopup").style.display = "flex";
